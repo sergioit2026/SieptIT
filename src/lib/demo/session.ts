@@ -41,7 +41,9 @@ export function demoConfigured(): boolean {
   return Boolean(
     secret() &&
       process.env.DEMO_USER &&
-      (process.env.DEMO_PASSWORD_HASH || process.env.DEMO_PASSWORD)
+      (process.env.DEMO_PASSWORD_HASH ||
+        // QA-05: texto simples nunca em produção.
+        (process.env.DEMO_PASSWORD && process.env.NODE_ENV !== "production"))
   );
 }
 

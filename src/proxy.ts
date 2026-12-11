@@ -1,9 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { DEMO_COOKIE, DEMO_LOGIN_PATH, verifyDemoToken } from "@/lib/demo/session";
+import { DEMO_ONLY_PUBLIC_PATHS, getSiteMode } from "@/lib/site-mode";
+import { neutralHomeHtml, notFoundHtml } from "@/lib/neutral-pages";
 
 /**
- * Protege /demonstracao: sem sessão válida, tudo redirecciona para a entrada.
- * Todas as respostas levam noindex/nofollow e no-store.
+ * 1) /demonstracao/*: sem sessão válida, tudo redirecciona para a entrada.
+ * 2) Server Actions só dentro de /demonstracao (as únicas da app são do demo).
+ * 3) Modo "demo-only" (predefinido em produção, QA-01): fora da demo só existem
+ *    a página neutra em `/` e o robots.txt; o resto dá 404, com ou sem sessão
+ *    (o cookie demo tem Path=/demonstracao e nem chega a essas rotas).
  */
 function harden(res: NextResponse): NextResponse {
   res.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
@@ -13,18 +18,41 @@ function harden(res: NextResponse): NextResponse {
   return res;
 }
 
+function noIndex(res: NextResponse): NextResponse {
+  res.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  res.headers.set("Referrer-Policy", "no-referrer");
+  return res;
+}
+
+function html(body: string, status: number): NextResponse {
+  return harden(
+    new NextResponse(body, {
+      status,
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    })
+  );
+}
+
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const inDemo = pathname === "/demonstracao" || pathname.startsWith("/demonstracao/");
 
-  // As únicas Server Actions da app são as do demo: recusar qualquer invocação
-  // fora de /demonstracao (o Next aceita o id da acção em qualquer rota).
   if (!inDemo) {
     if (request.headers.has("next-action")) {
       return harden(new NextResponse("Pedido recusado.", { status: 403 }));
     }
-    return NextResponse.next();
+    if (getSiteMode() === "full") return NextResponse.next();
+
+    // ---- demo-only ----
+    if (!DEMO_ONLY_PUBLIC_PATHS.has(pathname)) return html(notFoundHtml(), 404);
+    if (pathname === "/") {
+      // Só GET/HEAD; a query (ex.: ?c=) é ignorada.
+      if (request.method !== "GET" && request.method !== "HEAD") return html(notFoundHtml(), 404);
+      return html(neutralHomeHtml(), 200);
+    }
+    return noIndex(NextResponse.next());
   }
+
   const isLogin = pathname === DEMO_LOGIN_PATH || pathname === `${DEMO_LOGIN_PATH}/`;
   if (isLogin) return harden(NextResponse.next());
 
@@ -41,13 +69,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: [
-    "/demonstracao",
-    "/demonstracao/:path*",
-    // Qualquer outra rota só quando traz o cabeçalho de Server Action.
-    {
-      source: "/((?!_next/static|_next/image|favicon.ico).*)",
-      has: [{ type: "header", key: "next-action" }],
-    },
-  ],
+  // Todas as rotas, excepto ficheiros estáticos do build e o favicon.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

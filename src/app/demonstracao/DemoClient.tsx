@@ -63,6 +63,18 @@ export default function DemoClient({
       const form = e.target as HTMLFormElement | null;
       if (form && !form.closest("[data-demo-allow-submit]")) e.preventDefault();
     };
+    // QA-07: sem menu de contexto nem arrastar imagens em toda a demo.
+    const blockMedia = (e: Event) => {
+      const t = e.target as Element | null;
+      if (e.type === "contextmenu") {
+        // Permitir nos campos de texto (colar/corrigir); bloquear no resto.
+        if (t?.closest?.("input, textarea, select")) return;
+        return e.preventDefault();
+      }
+      if (t && t.closest?.("img, picture, canvas, a[href]")) e.preventDefault();
+    };
+    document.addEventListener("contextmenu", blockMedia, true);
+    document.addEventListener("dragstart", blockMedia, true);
     document.addEventListener("click", blockLink, true);
     document.addEventListener("auxclick", blockLink, true);
     document.addEventListener("dragstart", blockLink, true);
@@ -71,6 +83,8 @@ export default function DemoClient({
     const timer = window.setTimeout(() => end("expirou"), ms);
     return () => {
       window.removeEventListener("pagehide", onHide);
+      document.removeEventListener("contextmenu", blockMedia, true);
+      document.removeEventListener("dragstart", blockMedia, true);
       document.removeEventListener("click", blockLink, true);
       document.removeEventListener("auxclick", blockLink, true);
       document.removeEventListener("dragstart", blockLink, true);

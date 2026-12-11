@@ -6,6 +6,7 @@
     "dev": "next dev --turbopack -H 0.0.0.0 -p 3000",
     "build": "next build --turbopack",
     "start": "next start",
+    "start:cpanel": "NODE_ENV=production node server.js",
     "lint": "eslint",
     "dev:local": "next dev --turbopack"
   },

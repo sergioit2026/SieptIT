@@ -3,10 +3,14 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
+  LIMITS,
   checkDemoCredentials,
-  lockedMinutes,
   registerFailure,
   registerSuccess,
+  reserveAttempt,
+  trustedClientIp,
+  userKey,
+  type LimitKey,
 } from "@/lib/demo/credentials";
 import {
   DEMO_COOKIE,
@@ -21,43 +25,37 @@ import {
 
 export type LoginState = { error: string | null };
 
-async function clientKey(): Promise<string> {
-  const h = await headers();
-  // Último IP de X-Forwarded-For = o acrescentado pelo proxy do alojamento
-  // (os primeiros podem ser forjados pelo cliente).
-  const fwd = h.get("x-forwarded-for")?.split(",").pop()?.trim();
-  return fwd || h.get("x-real-ip") || "desconhecido";
-}
-
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function busyMessage(seconds: number): string {
+  return `Muitas tentativas recentes. Aguarde cerca de ${seconds} s e tente novamente.`;
+}
 
 export async function demoLogin(_prev: LoginState, formData: FormData): Promise<LoginState> {
   if (!demoConfigured()) {
     return { error: "A demonstração não está configurada neste servidor." };
   }
-  const key = await clientKey();
-  const locked = lockedMinutes(key);
-  if (locked > 0) {
-    return {
-      error: `Demasiadas tentativas falhadas. Tente novamente dentro de ${locked} min.`,
-    };
-  }
-
   const user = String(formData.get("utilizador") ?? "").slice(0, 128);
   const password = String(formData.get("palavra_passe") ?? "").slice(0, 256);
 
-  if (!user || !password || !checkDemoCredentials(user, password)) {
-    const lockedNow = registerFailure(key);
-    await wait(600);
-    if (lockedNow > 0) {
-      return {
-        error: `Demasiadas tentativas falhadas. Tente novamente dentro de ${lockedNow} min.`,
-      };
-    }
+  const ip = trustedClientIp((await headers()).get("x-forwarded-for"));
+  const keys: LimitKey[] = [
+    { key: "global", threshold: LIMITS.global },
+    { key: userKey(user), threshold: LIMITS.user },
+    ...(ip ? [{ key: `ip:${ip}`, threshold: LIMITS.ip }] : []),
+  ];
+
+  const slot = reserveAttempt(keys);
+  if ("retryAfterS" in slot) return { error: busyMessage(slot.retryAfterS) };
+  if (slot.waitMs > 0) await wait(slot.waitMs);
+
+  if (!user || !password || !(await checkDemoCredentials(user, password))) {
+    registerFailure(keys);
+    await wait(300);
     return { error: "Utilizador ou palavra-passe incorrectos." };
   }
 
-  registerSuccess(key);
+  registerSuccess(keys);
   const session = createDemoToken();
   if (!session) return { error: "A demonstração não está configurada neste servidor." };
   const jar = await cookies();

@@ -7,7 +7,7 @@ import { useWizard } from "./WizardContext";
 import styles from "./wizard.module.css";
 
 export default function StepMedia() {
-  const { state, errors, setMedia } = useWizard();
+  const { demo, state, errors, setMedia } = useWizard();
   const { media } = state;
 
   return (
@@ -23,18 +23,22 @@ export default function StepMedia() {
 
         <div className={styles.field}>
           <label className={styles.label} htmlFor="logo-url">
-            URL do logótipo <span className={styles.hint}>(opcional)</span>
+            URL do logótipo{" "}
+            <span className={styles.hint}>
+              {demo ? "(indisponível na demonstração)" : "(opcional)"}
+            </span>
           </label>
           <input
             id="logo-url"
             className={`${styles.input} ${
               errors.logoUrl ? styles.inputError : ""
             }`}
-            value={media.logoUrl ?? ""}
+            value={demo ? "" : media.logoUrl ?? ""}
+            disabled={demo}
             onChange={(e) =>
               setMedia({ logoUrl: e.target.value.trim() ? e.target.value : null })
             }
-            placeholder="https://… ou deixe em branco"
+            placeholder={demo ? "Indisponível na demonstração" : "https://… ou deixe em branco"}
             inputMode="url"
           />
           {errors.logoUrl && <p className={styles.error}>{errors.logoUrl}</p>}
